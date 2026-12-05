@@ -124,21 +124,105 @@ function render() {
   }));
   printSheet(all,range);
 }
-function printSheet(all,range) {
-  const table = el('table');
-  const header = table.createTHead().insertRow();
-  ['Ngày','Giờ','Nội dung và tiến độ','Địa điểm và thành phần'].forEach(text=>header.append(el('th',text)));
-  const body = table.createTBody();
+const scheduleColumns = ['Ngày','Giờ','Nội dung và tiến độ','Địa điểm và thành phần'];
+function scheduleRows(all) {
+  const rows = [];
   weekdays.forEach((day,i)=>{
     const date = shift(week,i);
     const entries = all.filter(t=>t.date===date);
     for (const t of entries.length ? entries : [null]) {
-      const row = body.insertRow();
-      [day+'\n'+display(date),t ? hours(t) : '—',t ? t.title+'\n'+statuses[t.status] : 'Chưa có lịch',
-        t ? details(t).join('\n') : ''].forEach(text=>row.append(el('td',text)));
+      rows.push([day+'\n'+display(date),t ? hours(t) : '—',t ? t.title+'\n'+statuses[t.status] : 'Chưa có lịch',
+        t ? details(t).join('\n') : '']);
     }
   });
+  return rows;
+}
+function printSheet(all,range) {
+  const table = el('table');
+  const header = table.createTHead().insertRow();
+  scheduleColumns.forEach(text=>header.append(el('th',text)));
+  const body = table.createTBody();
+  for (const cells of scheduleRows(all)) {
+    const row = body.insertRow();
+    cells.forEach(text=>row.append(el('td',text)));
+  }
   $('print-sheet').replaceChildren(el('p','ĐOÀN PHƯỜNG NHƠN TRẠCH'),el('h1','LỊCH CÔNG TÁC TUẦN'),el('p',range),table);
+}
+function zipWordParts(parts) {
+  const encoder = new TextEncoder();
+  const files = [];
+  const directory = [];
+  let offset = 0;
+  let directorySize = 0;
+
+  // DOCX is a ZIP archive. Stored entries avoid a runtime dependency.
+  for (const [filename, xml] of Object.entries(parts)) {
+    const name = encoder.encode(filename);
+    const data = encoder.encode(xml);
+    let crc = 0xffffffff;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    crc ^= 0xffffffff;
+
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(12, 33, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true);
+
+    const central = new DataView(new ArrayBuffer(46));
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 20, true);
+    central.setUint16(6, 20, true);
+    central.setUint16(14, 33, true);
+    central.setUint32(16, crc, true);
+    central.setUint32(20, data.length, true);
+    central.setUint32(24, data.length, true);
+    central.setUint16(28, name.length, true);
+    central.setUint32(42, offset, true);
+
+    files.push(local.buffer, name, data);
+    directory.push(central.buffer, name);
+    offset += local.byteLength + name.length + data.length;
+    directorySize += central.byteLength + name.length;
+  }
+
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, directory.length / 2, true);
+  end.setUint16(10, directory.length / 2, true);
+  end.setUint32(12, directorySize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...files, ...directory, end.buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  });
+}
+function wordSchedule(all,range) {
+  const entities = {'&':'&amp;', '<':'&lt;', '>':'&gt;'};
+  const paragraph = (text, {bold=false, center=false, size=28, after=60}={}) => {
+    const lines = text.replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'')
+      .split(/\r\n|\r|\n/).map(line=>'<w:t xml:space="preserve">'+line.replace(/[&<>]/g,char=>entities[char])+'</w:t>');
+    return `<w:p><w:pPr><w:spacing w:after="${after}" w:line="360" w:lineRule="auto"/>${center ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman"/>${bold ? '<w:b/>' : ''}<w:sz w:val="${size}"/></w:rPr>${lines.join('<w:br/>')}</w:r></w:p>`;
+  };
+  const widths = [1550,1250,3600,3238];
+  const tableRow = (cells, heading=false) => {
+    const content = cells.map((cell,index)=>`<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/>${heading ? '<w:shd w:fill="E4F2EB"/>' : ''}</w:tcPr>${paragraph(cell,{bold:heading,size:24})}</w:tc>`).join('');
+    return `<w:tr>${heading ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${content}</w:tr>`;
+  };
+  const borders = ['top','left','bottom','right','insideH','insideV']
+    .map(edge=>`<w:${edge} w:val="single" w:sz="4" w:color="A8B9B0"/>`).join('');
+  const grid = widths.map(width=>`<w:gridCol w:w="${width}"/>`).join('');
+  const table = `<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${tableRow(scheduleColumns,true)}${scheduleRows(all).map(cells=>tableRow(cells)).join('')}</w:tbl>`;
+  return zipWordParts({
+    '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    '_rels/.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/document.xml': `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph('ĐOÀN PHƯỜNG NHƠN TRẠCH',{bold:true,center:true})}${paragraph('LỊCH CÔNG TÁC TUẦN',{bold:true,center:true,size:32})}${paragraph(range,{center:true,after:200})}${table}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`
+  });
 }
 let editing = null;
 function edit(t) {
@@ -185,6 +269,15 @@ $('search').oninput = $('filter').onchange = render;
 $('add').onclick = ()=>edit();
 $('close').onclick = ()=>$('editor').close();
 $('print').onclick = ()=>window.print();
+$('export-word').onclick = ()=>{
+  const range = display(week)+' – '+display(shift(week,6));
+  const url = URL.createObjectURL(wordSchedule(weekly(),range));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Lich_cong_tac_tuan_'+week+'.docx';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+};
 $('backup').onclick = ()=>{
   const url = URL.createObjectURL(new Blob([encode(tasks)],{type:'application/json'}));
   const link = el('a');
