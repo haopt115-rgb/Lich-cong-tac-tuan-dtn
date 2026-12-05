@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lịch công tác tuần | Đoàn phường Nhơn Trạch</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
+<body><header class="top"><div class="wrap brand"><span class="mark" aria-hidden="true">▦</span><div><strong>ĐOÀN PHƯỜNG NHƠN TRẠCH</strong><small>Quản lý lịch công tác · V1.0</small></div></div></header>
+<main class="wrap"><section class="hero"><div><p>ĐOÀN PHƯỜNG NHƠN TRẠCH</p><h1>Lịch công tác tuần</h1><div id="hero-week"></div></div><button id="add" class="primary">＋ Thêm công tác</button></section>
+<section id="stats" class="stats" aria-label="Thống kê cả tuần"></section>
+<section class="panel"><div class="toolbar"><div><h2>Lịch tuần</h2><span id="range"></span></div><div class="controls"><button id="prev" aria-label="Tuần trước">‹</button><button id="today">Tuần này</button><button id="next" aria-label="Tuần sau">›</button><label class="date-label">Đến ngày <input id="jump" type="date"></label></div></div>
+<div class="filters"><input id="search" type="search" aria-label="Tìm công tác" placeholder="Tìm nội dung, địa điểm, người phụ trách…"><select id="filter" aria-label="Lọc tiến độ"><option value="">Tất cả tiến độ</option></select><button id="print">In cả tuần · A4</button></div>
+<div id="calendar"></div></section>
+<footer><span>Bản thử nghiệm dùng dữ liệu hư cấu. Dữ liệu lưu trên trình duyệt này.</span><div class="controls"><button id="backup">Sao lưu JSON</button><button id="restore">Phục hồi JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div></footer><p id="notice" role="status"></p></main>
+<dialog id="editor"><form id="form"><div class="toolbar"><h2 id="form-title"></h2><button type="button" id="close" aria-label="Đóng">×</button></div>
+<label>Nội dung <textarea name="title" required maxlength="300"></textarea></label>
+<div class="fields"><label>Ngày <input name="date" type="date" required></label><label>Bắt đầu <input name="start" type="time" required></label><label>Kết thúc <input name="end" type="time"></label></div>
+<label>Địa điểm <input name="place" maxlength="200"></label><label>Thành phần tham dự <textarea name="people" maxlength="500"></textarea></label><label>Người phụ trách <input name="owner" maxlength="150"></label><label>Tiến độ <select name="status"></select></label>
+<p id="form-error" role="alert"></p><button class="primary" type="submit">Lưu công tác</button></form></dialog>
+<section id="print-sheet" aria-hidden="true"></section></body></html>
